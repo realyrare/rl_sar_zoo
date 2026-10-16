@@ -1,0 +1,22 @@
+<mujoco model="M20 scene">
+  <!-- rl_sar 加载的默认场景。
+       路径由 rl_sim_mujoco.cpp:64 拼出（robot_name=argv[1], scene_name=argv[2]）：
+         rl_sar_zoo/{robot_name}_description/mjcf/{scene_name}.xml
+       所以运行： ./cmake_build/rl_sim_mujoco m20 scene
+
+       运行时只用到本文件 + M20_rlsar.xml 两个。
+
+       官方那套文件（M20.xml / M20_stair.xml / stair.xml / 纯地形 scene.xml）
+       与 rl_sar 的 sensordata 约定不兼容，已归档到 ../_original/（同级目录，
+       保证其中 ../meshes/ 相对路径仍然有效）。 -->
+
+  <include file="M20_rlsar.xml"/>
+
+  <statistic center="0 0 0.1" extent="0.8"/>
+
+  <visual>
+    <headlight diffuse="0.6 0.6 0.6" ambient="0.3 0.3 0.3" specular="0 0 0"/>
+    <rgba haze="0.15 0.25 0.35 1"/>
+    <global azimuth="-130" elevation="-20"/>
+  </visual>
+</mujoco>
