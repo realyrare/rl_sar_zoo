@@ -1,0 +1,35 @@
+<mujoco model="ancnW1 scene">
+  <!-- rl_sar 加载的默认场景。
+       路径由 rl_sim_mujoco.cpp:64 拼出（robot_name=argv[1], scene_name=argv[2]）：
+         rl_sar_zoo/{robot_name}_description/mjcf/{scene_name}.xml
+       所以运行： ./cmake_build/bin/rl_sim_mujoco ancnW1 scene
+       （不要直接加载 ancnW1.xml —— 那是机器人本体，没有地面和光源，
+         机器人会自由落体、关节乱飘。）
+
+       地面 geom 必须在 group 3：config.yaml 的 height_scan_geom_group = 3，
+       高度扫描射线只对 group 3 发射，机器人自身碰撞体在 group 1 不会被误打。
+       与 ancnW1.xml 头注释的「visual=2、collision=1、地形=3」惯例一致。 -->
+
+  <include file="ancnW1.xml"/>
+
+  <statistic center="0 0 0.3" extent="1.2"/>
+
+  <visual>
+    <headlight diffuse="0.6 0.6 0.6" ambient="0.3 0.3 0.3" specular="0 0 0"/>
+    <rgba haze="0.15 0.25 0.35 1"/>
+    <global azimuth="-130" elevation="-20"/>
+  </visual>
+
+  <asset>
+    <texture type="skybox" builtin="gradient" rgb1="0.3 0.5 0.7" rgb2="0 0 0" width="512" height="3072"/>
+    <texture type="2d" name="groundplane" builtin="checker" mark="edge" rgb1="0.2 0.3 0.4" rgb2="0.1 0.2 0.3"
+      markrgb="0.8 0.8 0.8" width="300" height="300"/>
+    <material name="groundplane" texture="groundplane" texuniform="true" texrepeat="5 5" reflectance="0.2"/>
+  </asset>
+
+  <worldbody>
+    <light pos="0 0 3" dir="0 0 -1" directional="true"/>
+    <!-- group=3：让 height_scan 射线能看到地面；size 0 0 0.05 → MuJoCo 自动半无限平面 -->
+    <geom name="floor" type="plane" size="0 0 0.05" material="groundplane" group="3"/>
+  </worldbody>
+</mujoco>

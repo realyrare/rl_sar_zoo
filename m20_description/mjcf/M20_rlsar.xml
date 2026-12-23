@@ -50,8 +50,11 @@
         <!-- 灯光 -->
         <light directional="true" pos="-0.5 0.5 3" dir="0 0 -1"/>
         <!--        <geom name="floor" pos="0 0 0" rgba="0.8 0.9 0.8 1" size="40 40 40" type="plane"/>-->
+        <!-- group=3：把地面归入「地形组」，供 rl_sar 的 height_scan 射线检测使用。
+             射线只打 group 3 且只测静态几何体，这样才不会射到机器人自己的腿脚上。
+             对没有开启地形扫描的平地策略毫无影响。 -->
         <geom name='floor' pos='0 0 0' size='100 100 .125' type='plane' material="MatPlane" condim='3'
-              friction="1 0.01 0.01" group="0"/>
+              friction="1 0.01 0.01" group="3"/>
 
         <body name="base_link" pos="0 0. 0.59" quat="1 0 0 0" childclass="robot">
             <freejoint name="floating_base"/>
@@ -338,4 +341,33 @@
         <gyro site="imu_site"/>
         <accelerometer site="imu_site"/>
     </sensor>
+
+    <!-- 出生姿态：自然趴地（不是简单的"收腿"姿势）。
+
+         为什么要这个 keyframe：仿真开局机器人骨架若处于"四腿伸直、轮子零裕度"
+         的构型，进入 Passive 后会一路塌落、蠕动两三秒才稳定，看上去就是"抽搐抖动"。
+         为此这里直接给出物理沉降后的稳定趴姿——把机器人放在该姿态上跑 8 秒，
+         水平位移仅 0.3 mm、残余速度 0，开机即静止。
+
+         姿态数值是用仿真自然沉降得到的（被动支撑、机身水平、四轮轻触地面），
+         比人工估的"收腿"角度更接近真实静态平衡，因此不需要额外靠关节刚度硬撑。
+
+         注意 Passive 状态的目标是"跟随当前位置"，只提供阻尼、不提供支撑力，
+         所以出生姿态必须是这种已经落到接触平衡上的构型，否则一定会有沉降过程。
+
+         GetUp 不依赖此姿态：它从当前实际姿态插值到 pre_running_pos，因此按 '0'
+         起身时仍会先把腿收拢到 pre_running_pos，再撑起到 default_dof_pos。
+
+         qpos 顺序 = base(x y z qw qx qy qz) + FL/FR/HL/HR 各 [hipx hipy knee wheel]。 -->
+    <!-- 出生位置：x = -1.5。
+         仿真里的第一级台阶在 x≈0.58 处，若机器人出生在原点，一起步立刻就顶到台阶，
+         既看不清也来不及调整步态。这里往后退 1.5 m，留出一段平地用于热身上坡。
+         出生点仍在无限延伸的地面上，不存在踏空问题。 -->
+    <keyframe>
+        <key name="crouch" qpos="-1.5 0 0.1091 1 0 0 0
+                                -0.43825 -1.35170  2.76073 -0.76368
+                                 0.43815 -1.34021  2.76072 -0.77226
+                                -0.43820  1.41429 -2.76071  0.76215
+                                 0.43827  1.40785 -2.76072  0.77482"/>
+    </keyframe>
 </mujoco>

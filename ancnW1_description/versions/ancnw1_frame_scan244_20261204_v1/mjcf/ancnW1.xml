@@ -8,11 +8,24 @@
       <default class="visual">
         <geom type="mesh" contype="0" conaffinity="0" group="2" />
       </default>
+      <!-- 【碰撞体为什么从 group 3 改到 group 1】
+           原来 collision / wheel 都写在 group 3，而 group 3 同时是「地形组」：
+           rl_sar 的 height_scan 射线（config.yaml 的 height_scan_geom_group）按
+           group 3 过滤，渲染时也只有打开 group 3 才看得到地形（台阶、棋盘格地面）。
+           同一个组带来两个后果 ——
+             ① 渲染：只要开 group 3 让地形显示，机器人的碰撞盒（方盒 hip、圆柱
+                thigh/calf）就必然一起画出来，把 group 2 的精细 mesh 整个包在里面，
+                看上去永远是「方盒 + 圆柱」的碰撞体模样。
+             ② 感知：向下打的高度扫描射线会命中机器人自己的腿和轮子，地形高度
+                观测被自身几何污染 —— 这是台阶爬不上去的直接原因之一。
+           改成 group 1（与 m20/robot_lab 的 M20_rlsar.xml 惯例一致：visual=2、
+           collision=1、地形=3）后：射线只打得到地形，碰撞体从画面里隐藏。
+           注意 geom 的 group 只影响渲染过滤与射线过滤，不参与物理碰撞计算。 -->
       <default class="collision">
-        <geom group="3" />
+        <geom group="1" />
       </default>
       <default class="wheel">
-        <geom group="3" condim="3" friction="1.2 0.02 0.01" priority="1" />
+        <geom group="1" condim="3" friction="1.2 0.02 0.01" priority="1" />
       </default>
     </default>
   </default>
@@ -214,8 +227,45 @@
     <framepos name="frame_pos" objtype="site" objname="imu" />
     <framelinvel name="frame_vel" objtype="site" objname="imu" />
   </sensor>
+  <!-- 关键帧里的 qpos / ctrl 必须是【MJCF 物理顺序】：
+       base(x y z qw qx qy qz) + 每腿 (hip, thigh, calf, wheel) 四条腿。
+       关节在 XML 里是 depth-first 定义的，actuator 也是同一顺序，所以是
+         fl_hip fl_thigh fl_calf fl_wheel | fr_... | hl_... | hr_...
+       而 policy/FSM 用的是【policy 顺序】(12 条腿关节 + 4 个轮子)，两者由
+       policy/*/joint_mapping = [0,1,2,4,5,6,8,9,10,12,13,14,3,7,11,15] 互相转换。
+
+       修复前这两行写成了 policy 顺序，MuJoCo 按 MJCF 顺序解析后变成：
+         fr_hip=0.6(超限被截到 0.436) / fr_wheel=-0.6 / hl_hip=1.0(range 上限 0.436，
+         超限) / hl_wheel=1.0 ...
+       即出生姿态是畸形的，进 Passive 后一路塌落抽搐。
+       base z 经正运动学校验：home 0.659 与 crouch 0.652 时四个轮子中心都恰好
+       落在 z=0.110（= 轮半径），即刚好触地。
+
+       ctrl 原本填的也是角度（对 motor 执行器无意义），改填 0，出生时不施加力矩。 -->
+  <!-- keyframe[0] 是 rl_sar 的出生/复位姿态（启动时打印 "Reset to keyframe[0]"），
+       第 1 个必须是低姿态 —— 与 m20 一致：进仿真就趴低，按 0 起立、按 9 趴回。
+
+       【为什么是 z=0.250 的深蹲而不是机身贴地】
+         最初版本用 thigh=-1.222/calf=+1.571 把轮子收到与基座同高（z=0.153，
+         机身底离地仅 6.8 cm），实测按 9 从站立插值过去时机身悬空下坠 0.38 m，
+         直接翻车；而且轮子收平后腿失去竖直支撑方向，趴着本身也不稳。
+         ancnW1 是轮腿结构，机身贴地 = 轮子完全收起 = 没有支撑 —— 这条路走不通。
+         现在改为"深蹲"：thigh=-0.785/calf=+1.222（正运动学：轮心相对基座
+         z=-0.140、x=0.344 与站立时完全相同），基座 z = 0.140 + 0.11 = 0.250。
+         轮子全程在机身正下方撑地，站立⇄蹲下插值怎么走都摔不了。
+       前腿 thigh 取负、后腿取正 = 膝盖朝内折，与 m20 crouch 的符号一致。 -->
   <keyframe>
-    <key name="home" qpos="0 0 0.659 1 0 0 0 0 0.6 -1 0 0.6 -1 0 -0.6 1 0 -0.6 1 0 0 0 0" ctrl="0 0.6 -1 0 0.6 -1 0 -0.6 1 0 -0.6 1 0 0 0 0" />
-    <key name="crouch" qpos="0 0 0.652 1 0 0 0 0 1 -1.9 0 1 -1.9 0 -1 1.9 0 -1 1.9 0 0 0 0" ctrl="0 1 -1.9 0 1 -1.9 0 -1 1.9 0 -1 1.9 0 0 0 0" />
+    <key name="crouch" qpos="0 0 0.250 1 0 0 0
+                             0 -0.785  1.222 0
+                             0 -0.785  1.222 0
+                             0  0.785 -1.222 0
+                             0  0.785 -1.222 0" ctrl="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0" />
+    <!-- home = 站姿：URDF/MJCF 关节零位（全 0）本身就是屈膝站姿，轮心在基座下方
+         0.427 m，0.427 + 0.11 = 0.537，即训练侧 assets/ancn.py 的初始高度 0.54。 -->
+    <key name="home" qpos="0 0 0.537 1 0 0 0
+                           0 0 0 0
+                           0 0 0 0
+                           0 0 0 0
+                           0 0 0 0" ctrl="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0" />
   </keyframe>
 </mujoco>

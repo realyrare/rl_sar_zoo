@@ -1,0 +1,460 @@
+<mujoco model="ancnW1 terrain scene">
+
+  <!-- 复杂地形演示场景（ancnW1 版）
+       ============================================================
+       直接改编自 m20 的 scene_terrain.xml：地形内容与顺序完全一致，
+       但做了两处针对 ancnW1 的调整 ——
+
+       ① 全部地形 x 坐标 +1.5 m。
+          ancnW1 的出生姿态写在 ancnW1.xml 的 keyframe[0] 里（站在 z=0.659），
+          不想动模型文件，于是把地形整体前移，让机器人出生后先在平地跑 1.5 m
+          再接触台阶（M20 是反过来把机器人后移）。
+
+       ② 路面横向半宽 1.2 -> 0.9 m。
+          ancnW1 半轨距 0.22 m、机身宽约 0.5 m、轮半径 0.11 m，比 M20 小一圈，
+          沿用 2.4 m 宽的路面会显得空旷，收窄到 1.8 m 后地形相对机器人更明显。
+
+       注意：本文件里的"x ∈ [a, b]"注释仍是 m20 版的旧坐标，实际要再加 1.5。
+
+       【关于地形高度感知】：ancnW1 当前策略的 57 维观测是
+         ang_vel / gravity_vec / commands / dof_pos / dof_vel / actions，
+       【不含 height_scan 地形高度】。也就是说它看到的地形信息和 M20 不同 ——
+       M20 的策略带地形高度扫描，ancnW1 是"盲走"，靠轮子接触和本体感知反应。
+       所以台阶高度按轮半径比例保留每级 5 cm（累计 0.40 m，8 级）；
+       若实测爬不动，把下面 8 行台阶的 pos/size 第三个数统一乘 0.8 即降到 4 cm。
+
+       配套的第三人称跟随视角在 rl_sim_mujoco.cpp 里（按 Z 开关）。
+  -->
+
+  <include file="ancnW1.xml"/>
+
+  <!-- 取景：中心落在机器人出生点与前两级台阶之间，extent 3 m -->
+  <statistic center="1.5 0 0.5" extent="3.0"/>
+
+  <visual>
+    <headlight diffuse="0.6 0.6 0.6" ambient="0.3 0.3 0.3" specular="0 0 0"/>
+    <rgba haze="0.08 0.12 0.18 1"/>
+    <!-- 低俯角（-12°）才看得到台阶立面；启动后默认进入跟随视角，此值仅在
+         手动切回 Free 相机时生效 -->
+    <global azimuth="-155" elevation="-12"/>
+  </visual>
+
+<asset>
+    <texture type="skybox" builtin="gradient" rgb1="0.3 0.5 0.7" rgb2="0 0 0" width="512" height="3072"/>
+    <texture type="2d" name="groundplane" builtin="checker" mark="edge" rgb1="0.2 0.3 0.4" rgb2="0.1 0.2 0.3" markrgb="0.8 0.8 0.8" width="300" height="300"/>
+    <material name="groundplane" texture="groundplane" texuniform="true" texrepeat="5 5" reflectance="0.2"/>
+
+    <!-- 草坪：深浅相间的绿色棋盘，模拟草地质感 -->
+    <texture type="2d" name="grasstex" builtin="checker" rgb1="0.28 0.46 0.20" rgb2="0.20 0.35 0.15"
+             width="128" height="128"/>
+    <material name="grassmat" texture="grasstex" texuniform="true" texrepeat="6 6" reflectance="0.05"/>
+
+    <!-- 碎石路面：灰白噪点感的小方格，模拟碎石 -->
+    <texture type="2d" name="graveltex" builtin="checker" rgb1="0.58 0.56 0.52" rgb2="0.44 0.42 0.39"
+             width="64" height="64"/>
+    <material name="gravelmat" texture="graveltex" texuniform="true" texrepeat="20 20" reflectance="0.3"/>
+
+    <!-- 其余各段材质 -->
+    <!-- 地形材质统一调亮：原来偏暗的土色与深蓝灰地面棋盘对比不足，远看容易糊成一片 -->
+    <material name="terrainmat" rgba="0.72 0.64 0.48 1"/>   <!-- 台阶：亮土黄 -->
+    <material name="slopemat"   rgba="0.62 0.55 0.40 1"/>   <!-- 坡道：深土色 -->
+    <material name="roadmat"    rgba="0.34 0.32 0.30 1"/>   <!-- 碎石路垫层：暗灰 -->
+    <material name="rockmat"    rgba="0.40 0.38 0.36 1"/>   <!-- 大石/路缘：深灰 -->
+    <material name="ripplemat"  rgba="0.62 0.50 0.35 1"/>   <!-- 搓板：沙土色 -->
+    <material name="wavemat"    rgba="0.52 0.47 0.38 1"/>   <!-- 波浪路：土色 -->
+    <material name="bankmat"    rgba="0.48 0.52 0.50 1"/>   <!-- 侧倾路：青灰 -->
+    <material name="pitmat"     rgba="0.45 0.40 0.38 1"/>   <!-- 凹坑：暗褐 -->
+  </asset>
+
+  <worldbody>
+    <light pos="0 0 1.5" dir="0 0 -1" directional="true"/>
+
+    <!-- 基础地面：ancnW1.xml 里【没有】floor —— M20 的 floor 是定义在 M20_rlsar.xml
+         中的（那种写法下场景文件里不能再重复定义同名 geom，否则 MJCF 编译失败，
+         而且 rl_sar 的加载线程是异步的，编译错误不会报错，表现为程序卡在
+         "[MuJoCo] Launching..." 之后再无输出）。
+         ancnW1 的 floor 原本在 scene.xml 里，所以本文件必须自己显式定义一份，
+         否则机器人直接穿过地面自由落体（实测 6 秒 z 从 0.659 掉到 -176）。
+         同样标为 group=3，让平地起步区也能被地形射线测到。 -->
+    <geom name="floor" size="0 0 0.05" type="plane" material="groundplane" friction="1.0 0.02 0.01" group="3"/>
+
+    <!-- 台阶段 ================================================================
+         每级：高 5 cm、踏面进深 35 cm（size 第 1 个数 0.175 是半进深）。
+         8 级累计抬高 0.40 m —— 这是策略能爬上去的高度；此前尝试的每级 7 cm
+         （累计 0.56 m）M20 基本爬不动。
+
+         想改难度只改下面 8 行的两个数即可，【不要动 x 】：
+           size 第 3 个数 = 半级高 = 顶面高度 / 2，pos 第 3 个数与它相等。
+         例如想降到每级 3 cm：把这 8 行的 0.025/0.050/.../0.200 依次改成
+         0.015/0.030/0.045/0.060/0.075/0.090/0.105/0.120，并把下面的下坡
+         注释里的 0.40 m 一起改掉（下坡角度不用改，长度随高度走）。
+         注意 x 位置与后续段落是咬合好的，改 x 会导致后面各段错位。
+    -->
+    <geom pos="2.250 0 0.025" type="box" size="0.175 0.9 0.025" material="terrainmat" group="3"/>
+    <geom pos="2.600 0 0.050" type="box" size="0.175 0.9 0.050" material="terrainmat" group="3"/>
+    <geom pos="2.950 0 0.075" type="box" size="0.175 0.9 0.075" material="terrainmat" group="3"/>
+    <geom pos="3.300 0 0.100" type="box" size="0.175 0.9 0.100" material="terrainmat" group="3"/>
+    <geom pos="3.650 0 0.125" type="box" size="0.175 0.9 0.125" material="terrainmat" group="3"/>
+    <geom pos="4.000 0 0.150" type="box" size="0.175 0.9 0.150" material="terrainmat" group="3"/>
+    <geom pos="4.350 0 0.175" type="box" size="0.175 0.9 0.175" material="terrainmat" group="3"/>
+    <geom pos="4.700 0 0.200" type="box" size="0.175 0.9 0.200" material="terrainmat" group="3"/>
+    <!-- 台阶下坡 15°（0.40 m 降回地面；末端 x≈4.87，与后面的缓坡留 0.5 m 空地） -->
+    <geom pos="5.621 0 0.161" type="box" size="0.773 0.9 0.040" quat="0.99144 0 0.13053 0" material="slopemat" group="3"/>
+    <!-- 缓坡上坡 15°（顶面 0.518 m） -->
+    <geom pos="7.850 0 0.220" type="box" size="1.00 0.9 0.040" quat="0.99144 0 -0.13053 0" material="slopemat" group="3"/>
+    <!-- 缓坡顶平台（与坡顶齐平 0.518 m） -->
+    <geom pos="9.250 0 0.488" type="box" size="0.434 0.9 0.030" material="slopemat" group="3"/>
+    <!-- 缓坡下坡 15°（末端 z=0.000） -->
+    <geom pos="10.650 0 0.220" type="box" size="1.00 0.9 0.040" quat="0.99144 0 0.13053 0" material="slopemat" group="3"/>
+    <!-- =========== 碎石子路 x∈[10.6,13.0] =========== -->
+    
+    <!-- 碎石路面垫层（顶面 1.6 cm，让路面自成一条路） -->
+    <geom pos="13.284 0 0.008" type="box" size="1.2 0.9 0.008" material="roadmat" group="3"/>
+    <!-- 路缘石（左） -->
+    <geom pos="13.284 1.15 0.030" type="box" size="1.2 0.06 0.030" material="rockmat" group="3"/>
+    <!-- 路缘石（右） -->
+    <geom pos="13.284 -1.15 0.030" type="box" size="1.2 0.06 0.030" material="rockmat" group="3"/>
+    <geom pos="12.715 0.586 0.017" type="ellipsoid" size="0.040 0.032 0.021" quat="0.80230 0 0 0.59692" material="gravelmat" group="3"/>
+    <geom pos="14.145 0.613 0.019" type="ellipsoid" size="0.034 0.034 0.025" quat="0.61665 0 0 0.78723" material="gravelmat" group="3"/>
+    <geom pos="14.145 -0.959 0.021" type="ellipsoid" size="0.036 0.030 0.030" quat="0.59250 0 0 0.80557" material="gravelmat" group="3"/>
+    <geom pos="12.999 -0.438 0.019" type="ellipsoid" size="0.051 0.033 0.024" quat="0.91744 0 0 0.39787" material="gravelmat" group="3"/>
+    <geom pos="13.925 0.441 0.021" type="ellipsoid" size="0.027 0.027 0.029" quat="0.90973 0 0 0.41519" material="gravelmat" group="3"/>
+    <geom pos="14.126 0.680 0.018" type="ellipsoid" size="0.046 0.030 0.023" quat="0.45769 0 0 0.88911" material="gravelmat" group="3"/>
+    <geom pos="13.291 0.455 0.017" type="ellipsoid" size="0.041 0.043 0.020" quat="0.39061 0 0 0.92056" material="gravelmat" group="3"/>
+    <geom pos="12.827 0.433 0.016" type="ellipsoid" size="0.027 0.046 0.017" quat="0.09787 0 0 0.99520" material="gravelmat" group="3"/>
+    <geom pos="12.656 -0.847 0.021" type="ellipsoid" size="0.027 0.050 0.029" quat="0.58203 0 0 0.81317" material="gravelmat" group="3"/>
+    <geom pos="13.771 0.308 0.016" type="ellipsoid" size="0.042 0.045 0.017" quat="0.25285 0 0 0.96751" material="gravelmat" group="3"/>
+    <geom pos="13.622 -0.875 0.021" type="ellipsoid" size="0.030 0.033 0.028" quat="0.90407 0 0 0.42738" material="gravelmat" group="3"/>
+    <geom pos="13.166 -0.001 0.021" type="ellipsoid" size="0.039 0.028 0.029" quat="0.96193 0 0 0.27330" material="gravelmat" group="3"/>
+    <geom pos="12.859 -0.656 0.021" type="ellipsoid" size="0.033 0.039 0.029" quat="0.99946 0 0 0.03276" material="gravelmat" group="3"/>
+    <geom pos="13.723 -0.798 0.017" type="ellipsoid" size="0.038 0.050 0.019" quat="0.92666 0 0 0.37591" material="gravelmat" group="3"/>
+    <geom pos="13.450 0.310 0.016" type="ellipsoid" size="0.034 0.050 0.017" quat="0.74800 0 0 0.66369" material="gravelmat" group="3"/>
+    <geom pos="13.409 -0.587 0.015" type="ellipsoid" size="0.030 0.038 0.015" quat="0.32960 0 0 0.94412" material="gravelmat" group="3"/>
+    <geom pos="13.591 -0.980 0.018" type="ellipsoid" size="0.039 0.029 0.023" quat="0.91786 0 0 0.39690" material="gravelmat" group="3"/>
+    <geom pos="14.316 -0.359 0.019" type="ellipsoid" size="0.041 0.046 0.024" quat="0.23460 0 0 0.97209" material="gravelmat" group="3"/>
+    <geom pos="13.918 -0.114 0.017" type="ellipsoid" size="0.048 0.050 0.021" quat="0.99297 0 0 0.11837" material="gravelmat" group="3"/>
+    <geom pos="12.852 -0.714 0.016" type="ellipsoid" size="0.033 0.041 0.018" quat="0.45677 0 0 0.88959" material="gravelmat" group="3"/>
+    <geom pos="13.515 -0.868 0.020" type="ellipsoid" size="0.031 0.028 0.027" quat="0.91582 0 0 0.40158" material="gravelmat" group="3"/>
+    <geom pos="12.548 -0.231 0.021" type="ellipsoid" size="0.036 0.046 0.028" quat="0.09354 0 0 0.99562" material="gravelmat" group="3"/>
+    <geom pos="13.606 0.064 0.016" type="ellipsoid" size="0.031 0.046 0.018" quat="0.70645 0 0 0.70777" material="gravelmat" group="3"/>
+    <geom pos="14.031 -0.321 0.018" type="ellipsoid" size="0.032 0.033 0.022" quat="0.20241 0 0 0.97930" material="gravelmat" group="3"/>
+    <geom pos="12.825 0.103 0.015" type="ellipsoid" size="0.042 0.044 0.015" quat="0.99947 0 0 0.03269" material="gravelmat" group="3"/>
+    <geom pos="13.704 -0.567 0.018" type="ellipsoid" size="0.049 0.050 0.022" quat="0.86246 0 0 0.50613" material="gravelmat" group="3"/>
+    <geom pos="14.022 0.860 0.017" type="ellipsoid" size="0.046 0.051 0.021" quat="0.88954 0 0 0.45685" material="gravelmat" group="3"/>
+    <geom pos="13.964 0.587 0.018" type="ellipsoid" size="0.034 0.035 0.023" quat="0.60717 0 0 0.79457" material="gravelmat" group="3"/>
+    <geom pos="12.409 -0.722 0.020" type="ellipsoid" size="0.051 0.035 0.026" quat="0.86998 0 0 0.49309" material="gravelmat" group="3"/>
+    <geom pos="13.182 -0.508 0.022" type="ellipsoid" size="0.028 0.039 0.032" quat="0.53836 0 0 0.84271" material="gravelmat" group="3"/>
+    <geom pos="14.387 0.521 0.017" type="ellipsoid" size="0.037 0.035 0.021" quat="0.43245 0 0 0.90166" material="gravelmat" group="3"/>
+    <geom pos="13.220 1.038 0.017" type="ellipsoid" size="0.050 0.036 0.021" quat="0.12995 0 0 0.99152" material="gravelmat" group="3"/>
+    <geom pos="13.572 -0.308 0.022" type="ellipsoid" size="0.026 0.027 0.032" quat="0.56065 0 0 0.82806" material="gravelmat" group="3"/>
+    <geom pos="14.087 -0.622 0.022" type="ellipsoid" size="0.029 0.032 0.030" quat="0.91350 0 0 0.40683" material="gravelmat" group="3"/>
+    <geom pos="13.529 0.192 0.021" type="ellipsoid" size="0.030 0.037 0.028" quat="0.82882 0 0 0.55952" material="gravelmat" group="3"/>
+    <geom pos="14.342 0.520 0.020" type="ellipsoid" size="0.043 0.035 0.026" quat="0.98680 0 0 0.16194" material="gravelmat" group="3"/>
+    <geom pos="13.393 -0.105 0.015" type="ellipsoid" size="0.032 0.052 0.015" quat="0.97501 0 0 0.22214" material="gravelmat" group="3"/>
+    <geom pos="13.261 -0.104 0.019" type="ellipsoid" size="0.046 0.029 0.024" quat="0.43004 0 0 0.90281" material="gravelmat" group="3"/>
+    <geom pos="13.827 -0.566 0.016" type="ellipsoid" size="0.050 0.033 0.018" quat="0.92024 0 0 0.39136" material="gravelmat" group="3"/>
+    <geom pos="13.587 -0.097 0.016" type="ellipsoid" size="0.047 0.048 0.018" quat="0.99042 0 0 0.13811" material="gravelmat" group="3"/>
+    <geom pos="13.627 -1.031 0.016" type="ellipsoid" size="0.033 0.033 0.017" quat="0.95936 0 0 0.28218" material="gravelmat" group="3"/>
+    <geom pos="14.278 0.047 0.017" type="ellipsoid" size="0.044 0.049 0.021" quat="0.41461 0 0 0.91000" material="gravelmat" group="3"/>
+    <geom pos="12.715 0.579 0.018" type="ellipsoid" size="0.046 0.052 0.022" quat="0.94374 0 0 0.33070" material="gravelmat" group="3"/>
+    <geom pos="12.800 -0.413 0.019" type="ellipsoid" size="0.045 0.027 0.023" quat="0.50574 0 0 0.86268" material="gravelmat" group="3"/>
+    <geom pos="12.169 0.944 0.015" type="ellipsoid" size="0.052 0.027 0.015" quat="0.82017 0 0 0.57211" material="gravelmat" group="3"/>
+    <geom pos="12.793 0.147 0.021" type="ellipsoid" size="0.033 0.041 0.028" quat="0.47882 0 0 0.87792" material="gravelmat" group="3"/>
+    <geom pos="13.229 0.288 0.020" type="ellipsoid" size="0.027 0.048 0.027" quat="0.14515 0 0 0.98941" material="gravelmat" group="3"/>
+    <geom pos="13.796 -0.856 0.015" type="ellipsoid" size="0.030 0.043 0.015" quat="0.97748 0 0 0.21104" material="gravelmat" group="3"/>
+    <geom pos="14.147 0.034 0.017" type="ellipsoid" size="0.040 0.035 0.019" quat="0.59683 0 0 0.80237" material="gravelmat" group="3"/>
+    <geom pos="13.474 -0.401 0.020" type="ellipsoid" size="0.029 0.032 0.027" quat="0.89252 0 0 0.45100" material="gravelmat" group="3"/>
+    <geom pos="13.259 -0.950 0.022" type="ellipsoid" size="0.027 0.050 0.031" quat="0.65605 0 0 0.75471" material="gravelmat" group="3"/>
+    <geom pos="14.019 -0.703 0.019" type="ellipsoid" size="0.042 0.032 0.024" quat="0.97295 0 0 0.23103" material="gravelmat" group="3"/>
+    <geom pos="13.800 0.924 0.017" type="ellipsoid" size="0.035 0.030 0.021" quat="0.92517 0 0 0.37955" material="gravelmat" group="3"/>
+    <geom pos="13.580 -1.047 0.018" type="ellipsoid" size="0.043 0.039 0.023" quat="0.63059 0 0 0.77612" material="gravelmat" group="3"/>
+    <geom pos="13.833 -0.851 0.016" type="ellipsoid" size="0.051 0.046 0.018" quat="0.20148 0 0 0.97949" material="gravelmat" group="3"/>
+    <geom pos="12.546 -0.659 0.019" type="ellipsoid" size="0.035 0.029 0.025" quat="0.49587 0 0 0.86840" material="gravelmat" group="3"/>
+    <geom pos="13.604 0.206 0.016" type="ellipsoid" size="0.038 0.039 0.018" quat="0.95871 0 0 0.28440" material="gravelmat" group="3"/>
+    <geom pos="13.093 -0.379 0.018" type="ellipsoid" size="0.045 0.041 0.022" quat="0.67613 0 0 0.73678" material="gravelmat" group="3"/>
+    <geom pos="12.696 0.351 0.019" type="ellipsoid" size="0.041 0.040 0.024" quat="0.25688 0 0 0.96644" material="gravelmat" group="3"/>
+    <geom pos="12.862 0.545 0.017" type="ellipsoid" size="0.036 0.029 0.021" quat="0.72928 0 0 0.68421" material="gravelmat" group="3"/>
+    <geom pos="13.994 -0.809 0.022" type="ellipsoid" size="0.047 0.035 0.030" quat="0.97503 0 0 0.22207" material="gravelmat" group="3"/>
+    <geom pos="14.098 -0.159 0.021" type="ellipsoid" size="0.039 0.037 0.030" quat="0.27119 0 0 0.96253" material="gravelmat" group="3"/>
+    <geom pos="14.433 -0.920 0.016" type="ellipsoid" size="0.034 0.046 0.019" quat="0.61501 0 0 0.78852" material="gravelmat" group="3"/>
+    <geom pos="13.925 -0.780 0.015" type="ellipsoid" size="0.048 0.045 0.016" quat="0.75045 0 0 0.66092" material="gravelmat" group="3"/>
+    <geom pos="12.223 -0.246 0.020" type="ellipsoid" size="0.049 0.040 0.027" quat="0.95424 0 0 0.29903" material="gravelmat" group="3"/>
+    <geom pos="14.088 -0.276 0.016" type="ellipsoid" size="0.048 0.043 0.017" quat="0.78270 0 0 0.62240" material="gravelmat" group="3"/>
+    <geom pos="13.810 1.048 0.015" type="ellipsoid" size="0.044 0.043 0.016" quat="0.88548 0 0 0.46468" material="gravelmat" group="3"/>
+    <geom pos="12.448 -0.995 0.018" type="ellipsoid" size="0.035 0.031 0.023" quat="0.58415 0 0 0.81164" material="gravelmat" group="3"/>
+    <geom pos="13.483 0.396 0.020" type="ellipsoid" size="0.045 0.035 0.026" quat="0.98596 0 0 0.16700" material="gravelmat" group="3"/>
+    <geom pos="13.560 0.965 0.021" type="ellipsoid" size="0.047 0.045 0.028" quat="0.12902 0 0 0.99164" material="gravelmat" group="3"/>
+    <geom pos="12.960 0.448 0.018" type="ellipsoid" size="0.034 0.037 0.022" quat="0.98430 0 0 0.17649" material="gravelmat" group="3"/>
+    <geom pos="12.407 0.846 0.021" type="ellipsoid" size="0.039 0.042 0.028" quat="0.80903 0 0 0.58777" material="gravelmat" group="3"/>
+    <geom pos="13.778 0.944 0.018" type="ellipsoid" size="0.052 0.031 0.023" quat="0.46800 0 0 0.88373" material="gravelmat" group="3"/>
+    <geom pos="13.664 0.498 0.015" type="ellipsoid" size="0.038 0.041 0.016" quat="0.09945 0 0 0.99504" material="gravelmat" group="3"/>
+    <geom pos="12.317 -0.200 0.022" type="ellipsoid" size="0.030 0.044 0.032" quat="0.48159 0 0 0.87640" material="gravelmat" group="3"/>
+    <geom pos="13.364 -0.702 0.021" type="ellipsoid" size="0.032 0.033 0.029" quat="0.48425 0 0 0.87493" material="gravelmat" group="3"/>
+    <geom pos="12.934 1.041 0.016" type="ellipsoid" size="0.028 0.031 0.017" quat="0.91909 0 0 0.39405" material="gravelmat" group="3"/>
+    <geom pos="13.902 0.001 0.018" type="ellipsoid" size="0.029 0.045 0.023" quat="0.73083 0 0 0.68256" material="gravelmat" group="3"/>
+    <geom pos="13.916 -0.392 0.016" type="ellipsoid" size="0.050 0.051 0.018" quat="0.20735 0 0 0.97827" material="gravelmat" group="3"/>
+    <geom pos="12.274 -0.748 0.017" type="ellipsoid" size="0.031 0.047 0.021" quat="0.92655 0 0 0.37618" material="gravelmat" group="3"/>
+    <geom pos="12.439 0.899 0.021" type="ellipsoid" size="0.030 0.051 0.029" quat="0.68334 0 0 0.73010" material="gravelmat" group="3"/>
+    <geom pos="14.163 -0.396 0.021" type="ellipsoid" size="0.037 0.036 0.029" quat="0.95162 0 0 0.30727" material="gravelmat" group="3"/>
+    <geom pos="13.508 -0.237 0.014" type="ellipsoid" size="0.045 0.029 0.014" quat="0.98735 0 0 0.15857" material="gravelmat" group="3"/>
+    <geom pos="13.419 0.487 0.018" type="ellipsoid" size="0.030 0.042 0.022" quat="0.04051 0 0 0.99918" material="gravelmat" group="3"/>
+    <geom pos="13.789 0.310 0.021" type="ellipsoid" size="0.051 0.029 0.028" quat="0.22449 0 0 0.97448" material="gravelmat" group="3"/>
+    <geom pos="13.180 -0.922 0.020" type="ellipsoid" size="0.045 0.040 0.027" quat="0.18121 0 0 0.98344" material="gravelmat" group="3"/>
+    <geom pos="12.440 0.801 0.021" type="ellipsoid" size="0.035 0.051 0.029" quat="0.54956 0 0 0.83545" material="gravelmat" group="3"/>
+    <geom pos="13.356 -0.945 0.016" type="ellipsoid" size="0.046 0.047 0.019" quat="0.89768 0 0 0.44065" material="gravelmat" group="3"/>
+    <geom pos="13.665 -0.932 0.015" type="ellipsoid" size="0.033 0.035 0.015" quat="0.99588 0 0 0.09066" material="gravelmat" group="3"/>
+    <geom pos="12.496 -0.597 0.018" type="ellipsoid" size="0.028 0.035 0.021" quat="0.02788 0 0 0.99961" material="gravelmat" group="3"/>
+    <geom pos="12.998 -0.725 0.019" type="ellipsoid" size="0.029 0.042 0.024" quat="0.71132 0 0 0.70287" material="gravelmat" group="3"/>
+    <geom pos="12.489 0.653 0.021" type="ellipsoid" size="0.034 0.042 0.028" quat="0.49306 0 0 0.86999" material="gravelmat" group="3"/>
+    <geom pos="12.535 -0.780 0.015" type="ellipsoid" size="0.048 0.045 0.016" quat="0.04585 0 0 0.99895" material="gravelmat" group="3"/>
+    <geom pos="13.556 -0.419 0.019" type="ellipsoid" size="0.047 0.028 0.025" quat="0.91231 0 0 0.40950" material="gravelmat" group="3"/>
+    <geom pos="12.237 1.031 0.020" type="ellipsoid" size="0.035 0.029 0.027" quat="0.00892 0 0 0.99996" material="gravelmat" group="3"/>
+    <geom pos="13.398 -0.398 0.017" type="ellipsoid" size="0.033 0.043 0.020" quat="0.16241 0 0 0.98672" material="gravelmat" group="3"/>
+    <geom pos="14.266 0.803 0.015" type="ellipsoid" size="0.039 0.049 0.015" quat="0.43898 0 0 0.89849" material="gravelmat" group="3"/>
+    <geom pos="13.673 -1.027 0.016" type="ellipsoid" size="0.042 0.038 0.018" quat="0.22831 0 0 0.97359" material="gravelmat" group="3"/>
+    <geom pos="13.410 0.207 0.022" type="ellipsoid" size="0.039 0.034 0.030" quat="0.85014 0 0 0.52656" material="gravelmat" group="3"/>
+    <geom pos="12.718 -0.459 0.022" type="ellipsoid" size="0.033 0.030 0.031" quat="0.45988 0 0 0.88798" material="gravelmat" group="3"/>
+    <geom pos="12.447 0.162 0.021" type="ellipsoid" size="0.040 0.033 0.030" quat="0.49064 0 0 0.87136" material="gravelmat" group="3"/>
+    <geom pos="12.686 -0.227 0.015" type="ellipsoid" size="0.043 0.026 0.016" quat="0.90025 0 0 0.43536" material="gravelmat" group="3"/>
+    <geom pos="12.965 0.876 0.019" type="ellipsoid" size="0.037 0.043 0.025" quat="0.68960 0 0 0.72419" material="gravelmat" group="3"/>
+    <geom pos="13.096 0.271 0.015" type="ellipsoid" size="0.028 0.041 0.015" quat="0.97963 0 0 0.20080" material="gravelmat" group="3"/>
+    <geom pos="14.324 -0.162 0.015" type="ellipsoid" size="0.036 0.045 0.015" quat="0.95939 0 0 0.28207" material="gravelmat" group="3"/>
+    <geom pos="13.115 -0.704 0.017" type="ellipsoid" size="0.031 0.050 0.020" quat="0.25290 0 0 0.96749" material="gravelmat" group="3"/>
+    <geom pos="13.699 -0.771 0.018" type="ellipsoid" size="0.029 0.051 0.022" quat="0.83260 0 0 0.55387" material="gravelmat" group="3"/>
+    <geom pos="12.349 -0.491 0.016" type="ellipsoid" size="0.027 0.028 0.018" quat="0.98065 0 0 0.19576" material="gravelmat" group="3"/>
+    <geom pos="14.013 -0.207 0.019" type="ellipsoid" size="0.031 0.047 0.023" quat="0.99945 0 0 0.03304" material="gravelmat" group="3"/>
+    <geom pos="12.295 0.752 0.022" type="ellipsoid" size="0.041 0.044 0.031" quat="0.82231 0 0 0.56905" material="gravelmat" group="3"/>
+    <geom pos="12.697 0.491 0.021" type="ellipsoid" size="0.033 0.050 0.028" quat="0.20532 0 0 0.97869" material="gravelmat" group="3"/>
+    <geom pos="13.603 -0.863 0.015" type="ellipsoid" size="0.043 0.051 0.016" quat="0.98491 0 0 0.17305" material="gravelmat" group="3"/>
+    <geom pos="14.330 -0.285 0.021" type="ellipsoid" size="0.052 0.032 0.029" quat="0.92709 0 0 0.37485" material="gravelmat" group="3"/>
+    <geom pos="12.244 0.631 0.022" type="ellipsoid" size="0.029 0.050 0.031" quat="0.02006 0 0 0.99980" material="gravelmat" group="3"/>
+    <geom pos="13.922 0.188 0.015" type="ellipsoid" size="0.051 0.051 0.015" quat="0.50859 0 0 0.86101" material="gravelmat" group="3"/>
+    <geom pos="12.756 -0.561 0.017" type="ellipsoid" size="0.036 0.043 0.019" quat="0.45426 0 0 0.89087" material="gravelmat" group="3"/>
+    <geom pos="13.178 -0.400 0.021" type="ellipsoid" size="0.030 0.047 0.028" quat="0.95640 0 0 0.29205" material="gravelmat" group="3"/>
+    <geom pos="14.140 -1.038 0.017" type="ellipsoid" size="0.031 0.032 0.020" quat="0.90702 0 0 0.42109" material="gravelmat" group="3"/>
+    <geom pos="13.820 -0.602 0.017" type="ellipsoid" size="0.027 0.046 0.019" quat="0.60843 0 0 0.79360" material="gravelmat" group="3"/>
+    <geom pos="13.705 -0.435 0.021" type="ellipsoid" size="0.030 0.029 0.029" quat="0.57145 0 0 0.82064" material="gravelmat" group="3"/>
+    <geom pos="13.416 -0.284 0.021" type="ellipsoid" size="0.049 0.047 0.028" quat="0.81967 0 0 0.57283" material="gravelmat" group="3"/>
+    <geom pos="12.653 0.113 0.015" type="ellipsoid" size="0.044 0.030 0.016" quat="0.28411 0 0 0.95879" material="gravelmat" group="3"/>
+    <geom pos="13.489 0.231 0.020" type="ellipsoid" size="0.043 0.050 0.027" quat="0.35079 0 0 0.93645" material="gravelmat" group="3"/>
+    <geom pos="13.201 -0.388 0.016" type="ellipsoid" size="0.033 0.051 0.018" quat="0.47569 0 0 0.87961" material="gravelmat" group="3"/>
+    <geom pos="12.893 0.893 0.017" type="ellipsoid" size="0.033 0.036 0.020" quat="0.99677 0 0 0.08034" material="gravelmat" group="3"/>
+    <geom pos="12.572 -0.212 0.019" type="ellipsoid" size="0.031 0.037 0.025" quat="0.82267 0 0 0.56851" material="gravelmat" group="3"/>
+    <geom pos="13.865 0.686 0.022" type="ellipsoid" size="0.047 0.037 0.031" quat="0.16832 0 0 0.98573" material="gravelmat" group="3"/>
+    <geom pos="14.082 0.261 0.022" type="ellipsoid" size="0.029 0.027 0.032" quat="0.74185 0 0 0.67057" material="gravelmat" group="3"/>
+    <geom pos="12.507 -1.002 0.018" type="ellipsoid" size="0.044 0.027 0.022" quat="0.06339 0 0 0.99799" material="gravelmat" group="3"/>
+    <geom pos="12.372 0.477 0.015" type="ellipsoid" size="0.041 0.044 0.016" quat="0.87426 0 0 0.48546" material="gravelmat" group="3"/>
+    <geom pos="12.449 -1.036 0.020" type="ellipsoid" size="0.051 0.039 0.028" quat="0.11676 0 0 0.99316" material="gravelmat" group="3"/>
+    <geom pos="13.343 -0.763 0.017" type="ellipsoid" size="0.036 0.046 0.019" quat="0.82417 0 0 0.56634" material="gravelmat" group="3"/>
+    <geom pos="13.464 -0.023 0.021" type="ellipsoid" size="0.037 0.050 0.029" quat="0.92170 0 0 0.38790" material="gravelmat" group="3"/>
+    <geom pos="12.278 0.010 0.019" type="ellipsoid" size="0.043 0.033 0.025" quat="0.64246 0 0 0.76632" material="gravelmat" group="3"/>
+    <geom pos="12.248 0.775 0.017" type="ellipsoid" size="0.044 0.044 0.020" quat="0.83659 0 0 0.54783" material="gravelmat" group="3"/>
+    <geom pos="12.200 0.675 0.018" type="ellipsoid" size="0.040 0.030 0.021" quat="0.84366 0 0 0.53688" material="gravelmat" group="3"/>
+    <geom pos="13.791 -0.602 0.022" type="ellipsoid" size="0.046 0.031 0.031" quat="0.17693 0 0 0.98422" material="gravelmat" group="3"/>
+    <geom pos="13.011 -0.452 0.017" type="ellipsoid" size="0.033 0.043 0.019" quat="0.99361 0 0 0.11286" material="gravelmat" group="3"/>
+    <geom pos="12.888 0.950 0.022" type="ellipsoid" size="0.041 0.041 0.032" quat="0.78976 0 0 0.61342" material="gravelmat" group="3"/>
+    <geom pos="12.500 -0.002 0.015" type="ellipsoid" size="0.040 0.034 0.015" quat="0.93344 0 0 0.35874" material="gravelmat" group="3"/>
+    <geom pos="13.135 0.654 0.021" type="ellipsoid" size="0.052 0.051 0.028" quat="0.72329 0 0 0.69054" material="gravelmat" group="3"/>
+    <geom pos="13.919 0.798 0.019" type="ellipsoid" size="0.047 0.030 0.025" quat="0.63516 0 0 0.77238" material="gravelmat" group="3"/>
+    <geom pos="13.328 -0.672 0.022" type="ellipsoid" size="0.034 0.051 0.031" quat="0.35046 0 0 0.93658" material="gravelmat" group="3"/>
+    <geom pos="12.877 -0.297 0.017" type="ellipsoid" size="0.030 0.038 0.020" quat="0.88428 0 0 0.46696" material="gravelmat" group="3"/>
+    <geom pos="12.402 0.675 0.020" type="ellipsoid" size="0.039 0.034 0.027" quat="0.97400 0 0 0.22656" material="gravelmat" group="3"/>
+    <geom pos="13.045 -0.316 0.020" type="ellipsoid" size="0.033 0.051 0.026" quat="0.78165 0 0 0.62372" material="gravelmat" group="3"/>
+    <geom pos="13.292 -0.158 0.021" type="ellipsoid" size="0.036 0.040 0.029" quat="0.75372 0 0 0.65719" material="gravelmat" group="3"/>
+    <geom pos="13.721 0.884 0.018" type="ellipsoid" size="0.048 0.050 0.023" quat="0.61015 0 0 0.79229" material="gravelmat" group="3"/>
+    <geom pos="13.263 0.603 0.022" type="ellipsoid" size="0.047 0.037 0.031" quat="0.50037 0 0 0.86581" material="gravelmat" group="3"/>
+    <geom pos="12.372 0.118 0.021" type="ellipsoid" size="0.050 0.030 0.028" quat="0.92639 0 0 0.37657" material="gravelmat" group="3"/>
+    <geom pos="13.224 -0.305 0.015" type="ellipsoid" size="0.033 0.030 0.015" quat="0.98929 0 0 0.14597" material="gravelmat" group="3"/>
+    <geom pos="13.391 1.027 0.020" type="ellipsoid" size="0.036 0.050 0.026" quat="0.07706 0 0 0.99703" material="gravelmat" group="3"/>
+    <geom pos="12.480 0.975 0.015" type="ellipsoid" size="0.028 0.045 0.016" quat="0.98478 0 0 0.17382" material="gravelmat" group="3"/>
+    <geom pos="14.056 -0.140 0.019" type="ellipsoid" size="0.037 0.047 0.025" quat="0.65697 0 0 0.75391" material="gravelmat" group="3"/>
+    <geom pos="13.431 -0.915 0.018" type="ellipsoid" size="0.049 0.049 0.022" quat="0.94757 0 0 0.31956" material="gravelmat" group="3"/>
+    <geom pos="12.186 -0.786 0.021" type="ellipsoid" size="0.031 0.046 0.028" quat="0.94409 0 0 0.32969" material="gravelmat" group="3"/>
+    <geom pos="14.380 0.870 0.018" type="ellipsoid" size="0.042 0.044 0.022" quat="0.18408 0 0 0.98291" material="gravelmat" group="3"/>
+    <geom pos="13.281 0.352 0.020" type="ellipsoid" size="0.040 0.048 0.026" quat="0.99708 0 0 0.07631" material="gravelmat" group="3"/>
+    <geom pos="13.789 0.456 0.019" type="ellipsoid" size="0.038 0.035 0.025" quat="0.86066 0 0 0.50918" material="gravelmat" group="3"/>
+    <geom pos="14.103 -0.423 0.019" type="ellipsoid" size="0.027 0.033 0.025" quat="0.98996 0 0 0.14135" material="gravelmat" group="3"/>
+    <geom pos="13.563 0.590 0.021" type="ellipsoid" size="0.035 0.044 0.028" quat="0.99948 0 0 0.03220" material="gravelmat" group="3"/>
+    <geom pos="12.520 -0.553 0.014" type="ellipsoid" size="0.049 0.050 0.014" quat="0.33177 0 0 0.94336" material="gravelmat" group="3"/>
+    <geom pos="12.568 -0.503 0.018" type="ellipsoid" size="0.044 0.031 0.023" quat="0.98105 0 0 0.19374" material="gravelmat" group="3"/>
+    <geom pos="14.011 -0.568 0.016" type="ellipsoid" size="0.051 0.040 0.018" quat="0.50215 0 0 0.86478" material="gravelmat" group="3"/>
+    <geom pos="12.444 0.061 0.016" type="ellipsoid" size="0.038 0.052 0.018" quat="0.74006 0 0 0.67254" material="gravelmat" group="3"/>
+    <geom pos="13.023 -0.729 0.017" type="ellipsoid" size="0.040 0.035 0.019" quat="0.95039 0 0 0.31105" material="gravelmat" group="3"/>
+    <geom pos="12.818 -0.074 0.016" type="ellipsoid" size="0.030 0.042 0.017" quat="0.38615 0 0 0.92244" material="gravelmat" group="3"/>
+    <geom pos="14.055 0.760 0.015" type="ellipsoid" size="0.030 0.028 0.016" quat="0.84299 0 0 0.53793" material="gravelmat" group="3"/>
+    <geom pos="14.079 0.400 0.022" type="ellipsoid" size="0.038 0.048 0.031" quat="0.01319 0 0 0.99991" material="gravelmat" group="3"/>
+    <geom pos="13.670 -0.945 0.015" type="ellipsoid" size="0.027 0.040 0.015" quat="0.99980 0 0 0.01983" material="gravelmat" group="3"/>
+    <geom pos="12.599 -0.571 0.019" type="ellipsoid" size="0.030 0.037 0.025" quat="0.28085 0 0 0.95975" material="gravelmat" group="3"/>
+    <geom pos="12.797 0.133 0.021" type="ellipsoid" size="0.035 0.042 0.029" quat="0.57170 0 0 0.82047" material="gravelmat" group="3"/>
+    <geom pos="13.056 -0.502 0.021" type="ellipsoid" size="0.038 0.045 0.028" quat="0.47535 0 0 0.87980" material="gravelmat" group="3"/>
+    <geom pos="12.272 0.665 0.019" type="ellipsoid" size="0.046 0.042 0.024" quat="0.82248 0 0 0.56879" material="gravelmat" group="3"/>
+    <geom pos="12.553 -0.691 0.020" type="ellipsoid" size="0.027 0.038 0.026" quat="0.91778 0 0 0.39708" material="gravelmat" group="3"/>
+    <geom pos="12.303 -0.552 0.017" type="ellipsoid" size="0.051 0.041 0.019" quat="0.67892 0 0 0.73421" material="gravelmat" group="3"/>
+    <geom pos="12.490 0.626 0.019" type="ellipsoid" size="0.046 0.041 0.025" quat="0.07249 0 0 0.99737" material="gravelmat" group="3"/>
+    <geom pos="13.820 0.509 0.017" type="ellipsoid" size="0.038 0.051 0.019" quat="0.71044 0 0 0.70375" material="gravelmat" group="3"/>
+    <geom pos="14.284 0.620 0.022" type="ellipsoid" size="0.043 0.034 0.031" quat="0.12222 0 0 0.99250" material="gravelmat" group="3"/>
+    <geom pos="12.441 0.883 0.020" type="ellipsoid" size="0.041 0.028 0.026" quat="0.15719 0 0 0.98757" material="gravelmat" group="3"/>
+    <geom pos="12.735 0.219 0.019" type="ellipsoid" size="0.037 0.027 0.024" quat="0.49654 0 0 0.86801" material="gravelmat" group="3"/>
+    <geom pos="13.612 -0.841 0.022" type="ellipsoid" size="0.040 0.051 0.031" quat="0.86700 0 0 0.49830" material="gravelmat" group="3"/>
+    <geom pos="12.468 -0.962 0.020" type="ellipsoid" size="0.039 0.038 0.026" quat="0.30178 0 0 0.95338" material="gravelmat" group="3"/>
+    <geom pos="12.217 -0.096 0.020" type="ellipsoid" size="0.044 0.043 0.026" quat="0.91589 0 0 0.40143" material="gravelmat" group="3"/>
+    <geom pos="14.195 -1.023 0.016" type="ellipsoid" size="0.032 0.027 0.017" quat="0.32207 0 0 0.94672" material="gravelmat" group="3"/>
+    <geom pos="12.908 -0.008 0.019" type="ellipsoid" size="0.029 0.051 0.025" quat="0.84630 0 0 0.53271" material="gravelmat" group="3"/>
+    <geom pos="12.681 -0.207 0.021" type="ellipsoid" size="0.038 0.052 0.029" quat="0.22555 0 0 0.97423" material="gravelmat" group="3"/>
+    <geom pos="13.878 0.892 0.022" type="ellipsoid" size="0.032 0.036 0.031" quat="0.52582 0 0 0.85060" material="gravelmat" group="3"/>
+    <geom pos="12.295 -0.416 0.017" type="ellipsoid" size="0.036 0.044 0.021" quat="0.97014 0 0 0.24255" material="gravelmat" group="3"/>
+    <geom pos="13.751 -0.588 0.015" type="ellipsoid" size="0.048 0.029 0.017" quat="0.83016 0 0 0.55752" material="gravelmat" group="3"/>
+    <geom pos="13.901 0.206 0.017" type="ellipsoid" size="0.046 0.045 0.020" quat="0.61078 0 0 0.79180" material="gravelmat" group="3"/>
+    <geom pos="14.352 0.879 0.019" type="ellipsoid" size="0.027 0.043 0.025" quat="0.76326 0 0 0.64609" material="gravelmat" group="3"/>
+    <geom pos="13.274 0.753 0.015" type="ellipsoid" size="0.030 0.042 0.015" quat="0.88885 0 0 0.45819" material="gravelmat" group="3"/>
+    <geom pos="13.669 -0.030 0.016" type="ellipsoid" size="0.049 0.034 0.017" quat="0.97701 0 0 0.21321" material="gravelmat" group="3"/>
+    <geom pos="12.642 -0.966 0.022" type="ellipsoid" size="0.032 0.045 0.032" quat="0.98269 0 0 0.18527" material="gravelmat" group="3"/>
+    <geom pos="13.962 0.515 0.018" type="ellipsoid" size="0.028 0.044 0.022" quat="0.86086 0 0 0.50885" material="gravelmat" group="3"/>
+    <geom pos="13.499 -0.854 0.021" type="ellipsoid" size="0.028 0.031 0.030" quat="0.60035 0 0 0.79973" material="gravelmat" group="3"/>
+    <geom pos="13.997 -0.719 0.015" type="ellipsoid" size="0.047 0.029 0.016" quat="0.94087 0 0 0.33877" material="gravelmat" group="3"/>
+    <geom pos="13.289 0.419 0.020" type="ellipsoid" size="0.041 0.028 0.027" quat="0.95634 0 0 0.29225" material="gravelmat" group="3"/>
+    <geom pos="12.180 -0.308 0.018" type="ellipsoid" size="0.027 0.030 0.023" quat="0.05186 0 0 0.99865" material="gravelmat" group="3"/>
+    <geom pos="13.080 1.026 0.015" type="ellipsoid" size="0.030 0.035 0.016" quat="0.49015 0 0 0.87164" material="gravelmat" group="3"/>
+    <geom pos="14.260 0.261 0.016" type="ellipsoid" size="0.039 0.046 0.018" quat="0.95483 0 0 0.29717" material="gravelmat" group="3"/>
+    <geom pos="13.279 -0.639 0.019" type="ellipsoid" size="0.033 0.051 0.025" quat="0.39781 0 0 0.91747" material="gravelmat" group="3"/>
+    <geom pos="13.694 1.003 0.022" type="ellipsoid" size="0.029 0.029 0.030" quat="0.46800 0 0 0.88373" material="gravelmat" group="3"/>
+    <geom pos="12.720 -0.404 0.017" type="ellipsoid" size="0.051 0.047 0.021" quat="0.65027 0 0 0.75971" material="gravelmat" group="3"/>
+    <geom pos="12.958 0.679 0.021" type="ellipsoid" size="0.049 0.046 0.028" quat="0.61586 0 0 0.78786" material="gravelmat" group="3"/>
+    <geom pos="14.337 -0.346 0.017" type="ellipsoid" size="0.042 0.040 0.020" quat="0.51520 0 0 0.85707" material="gravelmat" group="3"/>
+    <geom pos="13.811 0.948 0.016" type="ellipsoid" size="0.045 0.045 0.018" quat="0.06101 0 0 0.99814" material="gravelmat" group="3"/>
+    <geom pos="12.393 0.704 0.018" type="ellipsoid" size="0.036 0.047 0.021" quat="0.18372 0 0 0.98298" material="gravelmat" group="3"/>
+    <geom pos="14.278 -0.539 0.017" type="ellipsoid" size="0.041 0.040 0.021" quat="0.15679 0 0 0.98763" material="gravelmat" group="3"/>
+    <geom pos="14.391 0.147 0.020" type="ellipsoid" size="0.039 0.027 0.026" quat="0.99126 0 0 0.13190" material="gravelmat" group="3"/>
+    <geom pos="14.356 -0.926 0.019" type="ellipsoid" size="0.047 0.037 0.024" quat="0.69954 0 0 0.71459" material="gravelmat" group="3"/>
+    <geom pos="13.646 0.353 0.021" type="ellipsoid" size="0.048 0.026 0.028" quat="0.21825 0 0 0.97589" material="gravelmat" group="3"/>
+    <geom pos="12.631 0.973 0.020" type="ellipsoid" size="0.042 0.035 0.026" quat="0.68969 0 0 0.72411" material="gravelmat" group="3"/>
+    <geom pos="13.170 -0.679 0.019" type="ellipsoid" size="0.039 0.032 0.026" quat="0.43547 0 0 0.90020" material="gravelmat" group="3"/>
+    <geom pos="14.144 -0.780 0.016" type="ellipsoid" size="0.034 0.029 0.018" quat="0.95689 0 0 0.29046" material="gravelmat" group="3"/>
+    <geom pos="13.037 -0.957 0.021" type="ellipsoid" size="0.042 0.030 0.028" quat="0.85983 0 0 0.51057" material="gravelmat" group="3"/>
+    <geom pos="14.222 -0.538 0.016" type="ellipsoid" size="0.047 0.033 0.017" quat="0.52330 0 0 0.85215" material="gravelmat" group="3"/>
+    <geom pos="13.749 -0.985 0.015" type="ellipsoid" size="0.048 0.051 0.015" quat="0.80777 0 0 0.58950" material="gravelmat" group="3"/>
+    <geom pos="13.039 0.031 0.018" type="ellipsoid" size="0.035 0.029 0.022" quat="0.50312 0 0 0.86422" material="gravelmat" group="3"/>
+    <geom pos="14.251 0.493 0.017" type="ellipsoid" size="0.034 0.033 0.021" quat="0.96025 0 0 0.27914" material="gravelmat" group="3"/>
+    <geom pos="13.235 -0.300 0.019" type="ellipsoid" size="0.051 0.032 0.023" quat="0.96197 0 0 0.27315" material="gravelmat" group="3"/>
+    <geom pos="14.412 0.328 0.021" type="ellipsoid" size="0.031 0.030 0.030" quat="0.93849 0 0 0.34531" material="gravelmat" group="3"/>
+    <geom pos="13.897 -0.920 0.018" type="ellipsoid" size="0.045 0.027 0.021" quat="0.77555 0 0 0.63128" material="gravelmat" group="3"/>
+    <geom pos="13.437 -0.796 0.015" type="ellipsoid" size="0.048 0.030 0.016" quat="0.93931 0 0 0.34306" material="gravelmat" group="3"/>
+    <geom pos="14.379 -0.112 0.021" type="ellipsoid" size="0.040 0.051 0.030" quat="0.40081 0 0 0.91616" material="gravelmat" group="3"/>
+    <geom pos="13.044 -0.572 0.020" type="ellipsoid" size="0.048 0.032 0.026" quat="0.00947 0 0 0.99996" material="gravelmat" group="3"/>
+    <geom pos="14.411 -0.636 0.015" type="ellipsoid" size="0.034 0.045 0.016" quat="0.89136 0 0 0.45330" material="gravelmat" group="3"/>
+    <geom pos="13.412 -0.799 0.019" type="ellipsoid" size="0.029 0.050 0.025" quat="0.72327 0 0 0.69057" material="gravelmat" group="3"/>
+    <geom pos="12.245 0.584 0.017" type="ellipsoid" size="0.033 0.048 0.020" quat="0.59006 0 0 0.80736" material="gravelmat" group="3"/>
+    <geom pos="14.039 -0.003 0.022" type="ellipsoid" size="0.042 0.039 0.031" quat="0.34165 0 0 0.93983" material="gravelmat" group="3"/>
+    <geom pos="12.598 -0.638 0.018" type="ellipsoid" size="0.028 0.033 0.022" quat="0.40855 0 0 0.91273" material="gravelmat" group="3"/>
+    <geom pos="13.140 1.048 0.019" type="ellipsoid" size="0.035 0.040 0.024" quat="0.91114 0 0 0.41210" material="gravelmat" group="3"/>
+    <geom pos="14.237 -0.802 0.020" type="ellipsoid" size="0.026 0.033 0.027" quat="0.45211 0 0 0.89196" material="gravelmat" group="3"/>
+    <geom pos="13.639 0.956 0.019" type="ellipsoid" size="0.051 0.045 0.025" quat="0.99579 0 0 0.09165" material="gravelmat" group="3"/>
+    <geom pos="12.254 -0.757 0.018" type="ellipsoid" size="0.041 0.051 0.023" quat="1.00000 0 0 0.00287" material="gravelmat" group="3"/>
+    <geom pos="13.416 -0.216 0.021" type="ellipsoid" size="0.045 0.031 0.030" quat="0.11060 0 0 0.99386" material="gravelmat" group="3"/>
+    <geom pos="14.019 0.301 0.019" type="ellipsoid" size="0.026 0.033 0.024" quat="0.66987 0 0 0.74248" material="gravelmat" group="3"/>
+    <geom pos="13.367 0.079 0.020" type="ellipsoid" size="0.031 0.048 0.027" quat="0.93887 0 0 0.34428" material="gravelmat" group="3"/>
+    <geom pos="13.053 0.156 0.017" type="ellipsoid" size="0.033 0.046 0.020" quat="0.98131 0 0 0.19244" material="gravelmat" group="3"/>
+    <geom pos="13.529 -0.684 0.015" type="ellipsoid" size="0.026 0.046 0.015" quat="0.24232 0 0 0.97020" material="gravelmat" group="3"/>
+    <geom pos="12.189 0.513 0.021" type="ellipsoid" size="0.033 0.050 0.028" quat="0.34145 0 0 0.93990" material="gravelmat" group="3"/>
+    <geom pos="12.191 -0.410 0.020" type="ellipsoid" size="0.050 0.047 0.027" quat="0.07708 0 0 0.99702" material="gravelmat" group="3"/>
+    <geom pos="12.361 0.982 0.018" type="ellipsoid" size="0.035 0.036 0.023" quat="0.87253 0 0 0.48856" material="gravelmat" group="3"/>
+    <geom pos="13.040 0.351 0.017" type="ellipsoid" size="0.030 0.041 0.019" quat="0.58679 0 0 0.80974" material="gravelmat" group="3"/>
+    <geom pos="13.739 -0.477 0.016" type="ellipsoid" size="0.035 0.036 0.018" quat="0.96980 0 0 0.24391" material="gravelmat" group="3"/>
+    <geom pos="13.885 0.383 0.022" type="ellipsoid" size="0.031 0.030 0.031" quat="0.95829 0 0 0.28580" material="gravelmat" group="3"/>
+    <geom pos="12.437 -0.958 0.018" type="ellipsoid" size="0.043 0.039 0.021" quat="0.77813 0 0 0.62810" material="gravelmat" group="3"/>
+    <geom pos="13.624 -0.366 0.020" type="ellipsoid" size="0.040 0.044 0.027" quat="0.98319 0 0 0.18259" material="gravelmat" group="3"/>
+    <geom pos="12.435 -0.049 0.022" type="ellipsoid" size="0.027 0.050 0.032" quat="0.98533 0 0 0.17065" material="gravelmat" group="3"/>
+    <geom pos="12.914 -0.862 0.031" type="ellipsoid" size="0.078 0.086 0.057" quat="0.71479 0 0 0.69934" material="rockmat" group="3"/>
+    <geom pos="12.919 -0.718 0.024" type="ellipsoid" size="0.072 0.069 0.043" quat="0.73822 0 0 0.67457" material="rockmat" group="3"/>
+    <geom pos="14.160 -0.885 0.029" type="ellipsoid" size="0.067 0.066 0.053" quat="0.12590 0 0 0.99204" material="rockmat" group="3"/>
+    <geom pos="13.836 0.555 0.031" type="ellipsoid" size="0.077 0.062 0.056" quat="0.99923 0 0 0.03914" material="rockmat" group="3"/>
+    <geom pos="13.001 1.006 0.025" type="ellipsoid" size="0.076 0.071 0.045" quat="0.72510 0 0 0.68864" material="rockmat" group="3"/>
+    <geom pos="13.808 0.949 0.028" type="ellipsoid" size="0.093 0.073 0.050" quat="0.23975 0 0 0.97084" material="rockmat" group="3"/>
+    <geom pos="12.854 -0.495 0.030" type="ellipsoid" size="0.084 0.064 0.054" quat="0.80504 0 0 0.59323" material="rockmat" group="3"/>
+    <geom pos="14.279 -0.819 0.022" type="ellipsoid" size="0.078 0.085 0.041" quat="0.84774 0 0 0.53042" material="rockmat" group="3"/>
+    <geom pos="14.431 -0.780 0.031" type="ellipsoid" size="0.077 0.064 0.057" quat="0.37217 0 0 0.92816" material="rockmat" group="3"/>
+    <geom pos="13.602 0.747 0.021" type="ellipsoid" size="0.076 0.087 0.038" quat="0.61404 0 0 0.78927" material="rockmat" group="3"/>
+    <geom pos="13.728 -0.953 0.024" type="ellipsoid" size="0.069 0.089 0.044" quat="0.99379 0 0 0.11130" material="rockmat" group="3"/>
+    <geom pos="12.277 1.049 0.024" type="ellipsoid" size="0.072 0.075 0.044" quat="0.07052 0 0 0.99751" material="rockmat" group="3"/>
+    <geom pos="12.326 -0.456 0.030" type="ellipsoid" size="0.087 0.067 0.055" quat="0.99098 0 0 0.13398" material="rockmat" group="3"/>
+    <geom pos="12.544 0.719 0.029" type="ellipsoid" size="0.089 0.085 0.053" quat="0.71325 0 0 0.70091" material="rockmat" group="3"/>
+    <!-- =========== 搓板路 x∈[13.4,14.8] =========== -->
+    
+    <geom pos="14.884 0 0.009" type="box" size="0.035 1.1 0.009" material="ripplemat" group="3"/>
+    <geom pos="15.059 0 0.016" type="box" size="0.035 1.1 0.016" material="ripplemat" group="3"/>
+    <geom pos="15.234 0 0.020" type="box" size="0.035 1.1 0.020" material="ripplemat" group="3"/>
+    <geom pos="15.409 0 0.018" type="box" size="0.035 1.1 0.018" material="ripplemat" group="3"/>
+    <geom pos="15.584 0 0.013" type="box" size="0.035 1.1 0.013" material="ripplemat" group="3"/>
+    <geom pos="15.759 0 0.013" type="box" size="0.035 1.1 0.013" material="ripplemat" group="3"/>
+    <geom pos="15.934 0 0.019" type="box" size="0.035 1.1 0.019" material="ripplemat" group="3"/>
+    <geom pos="16.109 0 0.020" type="box" size="0.035 1.1 0.020" material="ripplemat" group="3"/>
+    <geom pos="16.284 0 0.016" type="box" size="0.035 1.1 0.016" material="ripplemat" group="3"/>
+    <!-- =========== 草坪 x∈[15.2,17.2] =========== -->
+    
+    <!-- 草坪地表（绿色棋盘纹理，顶面 4 cm） -->
+    <geom pos="17.684 0 0.020" type="box" size="1.0 1.5 0.020" material="grassmat" group="3"/>
+    <!-- 草丘（高 0.055 m） -->
+    <geom pos="17.030 0.55 0.030" type="ellipsoid" size="0.42 0.42 0.055" material="grassmat" group="3"/>
+    <!-- 草丘（高 0.042 m） -->
+    <geom pos="17.530 -0.62 0.023" type="ellipsoid" size="0.35 0.35 0.042" material="grassmat" group="3"/>
+    <!-- 草丘（高 0.075 m） -->
+    <geom pos="18.130 0.28 0.041" type="ellipsoid" size="0.45 0.45 0.075" material="grassmat" group="3"/>
+    <!-- 草丘（高 0.048 m） -->
+    <geom pos="18.480 -0.35 0.026" type="ellipsoid" size="0.30 0.30 0.048" material="grassmat" group="3"/>
+    <!-- 草丘（高 0.060 m） -->
+    <geom pos="17.130 -0.15 0.033" type="ellipsoid" size="0.38 0.38 0.060" material="grassmat" group="3"/>
+    <geom pos="18.379 -0.571 0.065" type="ellipsoid" size="0.034 0.034 0.050" material="grassmat" group="3"/>
+    <geom pos="17.247 -0.131 0.056" type="ellipsoid" size="0.031 0.031 0.032" material="grassmat" group="3"/>
+    <geom pos="17.805 -0.464 0.061" type="ellipsoid" size="0.047 0.047 0.042" material="grassmat" group="3"/>
+    <geom pos="18.309 0.318 0.064" type="ellipsoid" size="0.039 0.039 0.048" material="grassmat" group="3"/>
+    <geom pos="18.402 -0.624 0.059" type="ellipsoid" size="0.053 0.053 0.038" material="grassmat" group="3"/>
+    <geom pos="17.113 1.110 0.058" type="ellipsoid" size="0.050 0.050 0.035" material="grassmat" group="3"/>
+    <geom pos="17.930 0.114 0.067" type="ellipsoid" size="0.043 0.043 0.053" material="grassmat" group="3"/>
+    <geom pos="16.941 0.262 0.062" type="ellipsoid" size="0.051 0.051 0.044" material="grassmat" group="3"/>
+    <geom pos="18.193 0.147 0.067" type="ellipsoid" size="0.039 0.039 0.054" material="grassmat" group="3"/>
+    <geom pos="18.435 -0.871 0.066" type="ellipsoid" size="0.032 0.032 0.051" material="grassmat" group="3"/>
+    <geom pos="17.769 0.133 0.061" type="ellipsoid" size="0.055 0.055 0.042" material="grassmat" group="3"/>
+    <geom pos="17.663 -0.221 0.060" type="ellipsoid" size="0.039 0.039 0.039" material="grassmat" group="3"/>
+    <geom pos="17.552 -0.943 0.066" type="ellipsoid" size="0.047 0.047 0.052" material="grassmat" group="3"/>
+    <geom pos="17.824 0.983 0.066" type="ellipsoid" size="0.033 0.033 0.053" material="grassmat" group="3"/>
+    <geom pos="18.344 0.996 0.055" type="ellipsoid" size="0.033 0.033 0.031" material="grassmat" group="3"/>
+    <geom pos="18.417 -0.939 0.064" type="ellipsoid" size="0.046 0.046 0.049" material="grassmat" group="3"/>
+    <geom pos="17.285 0.182 0.058" type="ellipsoid" size="0.044 0.044 0.037" material="grassmat" group="3"/>
+    <geom pos="17.093 0.836 0.066" type="ellipsoid" size="0.056 0.056 0.053" material="grassmat" group="3"/>
+    <geom pos="17.966 1.100 0.066" type="ellipsoid" size="0.052 0.052 0.051" material="grassmat" group="3"/>
+    <geom pos="17.150 1.196 0.056" type="ellipsoid" size="0.037 0.037 0.031" material="grassmat" group="3"/>
+    <!-- =========== 波浪路面 x∈[17.6,20.5] =========== -->
+    
+    <geom pos="19.084 0 0.045" type="box" size="0.12 0.9 0.045" material="wavemat" group="3"/>
+    <geom pos="19.324 0 0.066" type="box" size="0.12 0.9 0.066" material="wavemat" group="3"/>
+    <geom pos="19.564 0 0.081" type="box" size="0.12 0.9 0.081" material="wavemat" group="3"/>
+    <geom pos="19.804 0 0.085" type="box" size="0.12 0.9 0.085" material="wavemat" group="3"/>
+    <geom pos="20.044 0 0.077" type="box" size="0.12 0.9 0.077" material="wavemat" group="3"/>
+    <geom pos="20.284 0 0.060" type="box" size="0.12 0.9 0.060" material="wavemat" group="3"/>
+    <geom pos="20.524 0 0.039" type="box" size="0.12 0.9 0.039" material="wavemat" group="3"/>
+    <geom pos="20.764 0 0.019" type="box" size="0.12 0.9 0.019" material="wavemat" group="3"/>
+    <geom pos="21.004 0 0.007" type="box" size="0.12 0.9 0.007" material="wavemat" group="3"/>
+    <geom pos="21.244 0 0.006" type="box" size="0.12 0.9 0.006" material="wavemat" group="3"/>
+    <geom pos="21.484 0 0.017" type="box" size="0.12 0.9 0.017" material="wavemat" group="3"/>
+    <geom pos="21.724 0 0.036" type="box" size="0.12 0.9 0.036" material="wavemat" group="3"/>
+    <!-- =========== 陡坡 20° x∈[20.8,24.7] =========== -->
+    
+    <!-- 陡坡上坡 20°（坡顶 0.616 m，明显比缓坡陡） -->
+    <geom pos="23.129 0 0.270" type="box" size="0.90 0.9 0.040" quat="0.98481 0 -0.17365 0" material="slopemat" group="3"/>
+    <!-- 陡坡顶平台（0.616 m） -->
+    <geom pos="24.230 0 0.586" type="box" size="0.254 0.9 0.030" material="slopemat" group="3"/>
+    <!-- 陡坡下坡 20°（末端 z=0.000） -->
+    <geom pos="25.329 0 0.270" type="box" size="0.90 0.9 0.040" quat="0.98481 0 0.17365 0" material="slopemat" group="3"/>
+    <!-- =========== 侧倾路 x∈[25.0,26.2] =========== -->
+    
+    <!-- 路面绕前进方向倾斜 10°（左右高差约 0.42 m） -->
+    <geom pos="27.084 0 0.22" type="box" size="0.6 0.9 0.030" quat="0.99619 0.08716 0 0" material="bankmat" group="3"/>
+    <!-- =========== 凹坑 x∈[26.5,27.9] =========== -->
+    
+    <geom pos="28.130 0.000 0.070" type="box" size="0.15 0.800 0.070" material="pitmat" group="3"/>
+    <geom pos="29.230 0.000 0.070" type="box" size="0.15 0.800 0.070" material="pitmat" group="3"/>
+    <geom pos="28.680 0.575 0.070" type="box" size="0.40 0.225 0.070" material="pitmat" group="3"/>
+    <geom pos="28.680 -0.575 0.070" type="box" size="0.40 0.225 0.070" material="pitmat" group="3"/>
+  
+  </worldbody>
+</mujoco>

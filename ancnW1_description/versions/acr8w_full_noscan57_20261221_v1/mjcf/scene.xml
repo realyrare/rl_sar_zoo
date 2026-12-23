@@ -1,7 +1,13 @@
-<mujoco model="ancnW1 scene">
-  <include file="ancnW1.xml"/>
+<mujoco model="ACR8W scene (带装上装 124kg)">
+  <!-- ACR8W 带完整上装仿真场景。
+       运行：./bin/rl_sim_mujoco ancnW1 acr8w_scene
+       （robot_name 必须是 ancnW1，才能通过 ACTIVE 读到新版本策略配置） -->
+  <include file="acr8w.xml"/>
 
-  <statistic center="0 0 0.4" extent="0.8"/>
+  <!-- 带装模型碰撞体多，默认 14MB arena 不够（mj_stackAlloc 溢出），加大到 64MB -->
+  <size memory="64M"/>
+
+  <statistic center="0 0 0.4" extent="1.5"/>
 
   <visual>
     <headlight diffuse="0.6 0.6 0.6" ambient="0.3 0.3 0.3" specular="0 0 0"/>
@@ -17,7 +23,7 @@
   </asset>
 
   <worldbody>
-    <light pos="0 0 1.5" dir="0 0 -1" directional="true"/>
-    <geom name="floor" size="0 0 0.05" type="plane" material="groundplane" friction="1.0 0.02 0.01"/>
+    <light pos="0 0 3" dir="0 0 -1" directional="true"/>
+    <geom name="floor" type="plane" size="0 0 0.05" material="groundplane" group="3"/>
   </worldbody>
 </mujoco>
