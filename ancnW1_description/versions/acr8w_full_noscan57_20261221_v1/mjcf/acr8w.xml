@@ -169,55 +169,59 @@
   </actuator>
 
   <sensor>
-    <actuatorpos name="fl_hip_joint_p" actuator="fl_hip_joint" />
-    <actuatorvel name="fl_hip_joint_v" actuator="fl_hip_joint" />
-    <actuatorfrc name="fl_hip_joint_f" actuator="fl_hip_joint" noise="0.001" />
-    <actuatorpos name="fl_thigh_joint_p" actuator="fl_thigh_joint" />
-    <actuatorvel name="fl_thigh_joint_v" actuator="fl_thigh_joint" />
-    <actuatorfrc name="fl_thigh_joint_f" actuator="fl_thigh_joint" noise="0.001" />
-    <actuatorpos name="fl_calf_joint_p" actuator="fl_calf_joint" />
-    <actuatorvel name="fl_calf_joint_v" actuator="fl_calf_joint" />
-    <actuatorfrc name="fl_calf_joint_f" actuator="fl_calf_joint" noise="0.001" />
-    <actuatorpos name="fl_wheel_joint_p" actuator="fl_wheel_joint" />
-    <actuatorvel name="fl_wheel_joint_v" actuator="fl_wheel_joint" />
-    <actuatorfrc name="fl_wheel_joint_f" actuator="fl_wheel_joint" noise="0.001" />
-    <actuatorpos name="fr_hip_joint_p" actuator="fr_hip_joint" />
-    <actuatorvel name="fr_hip_joint_v" actuator="fr_hip_joint" />
-    <actuatorfrc name="fr_hip_joint_f" actuator="fr_hip_joint" noise="0.001" />
-    <actuatorpos name="fr_thigh_joint_p" actuator="fr_thigh_joint" />
-    <actuatorvel name="fr_thigh_joint_v" actuator="fr_thigh_joint" />
-    <actuatorfrc name="fr_thigh_joint_f" actuator="fr_thigh_joint" noise="0.001" />
-    <actuatorpos name="fr_calf_joint_p" actuator="fr_calf_joint" />
-    <actuatorvel name="fr_calf_joint_v" actuator="fr_calf_joint" />
-    <actuatorfrc name="fr_calf_joint_f" actuator="fr_calf_joint" noise="0.001" />
-    <actuatorpos name="fr_wheel_joint_p" actuator="fr_wheel_joint" />
-    <actuatorvel name="fr_wheel_joint_v" actuator="fr_wheel_joint" />
-    <actuatorfrc name="fr_wheel_joint_f" actuator="fr_wheel_joint" noise="0.001" />
-    <actuatorpos name="hl_hip_joint_p" actuator="hl_hip_joint" />
-    <actuatorvel name="hl_hip_joint_v" actuator="hl_hip_joint" />
-    <actuatorfrc name="hl_hip_joint_f" actuator="hl_hip_joint" noise="0.001" />
-    <actuatorpos name="hl_thigh_joint_p" actuator="hl_thigh_joint" />
-    <actuatorvel name="hl_thigh_joint_v" actuator="hl_thigh_joint" />
-    <actuatorfrc name="hl_thigh_joint_f" actuator="hl_thigh_joint" noise="0.001" />
-    <actuatorpos name="hl_calf_joint_p" actuator="hl_calf_joint" />
-    <actuatorvel name="hl_calf_joint_v" actuator="hl_calf_joint" />
-    <actuatorfrc name="hl_calf_joint_f" actuator="hl_calf_joint" noise="0.001" />
-    <actuatorpos name="hl_wheel_joint_p" actuator="hl_wheel_joint" />
-    <actuatorvel name="hl_wheel_joint_v" actuator="hl_wheel_joint" />
-    <actuatorfrc name="hl_wheel_joint_f" actuator="hl_wheel_joint" noise="0.001" />
-    <actuatorpos name="hr_hip_joint_p" actuator="hr_hip_joint" />
-    <actuatorvel name="hr_hip_joint_v" actuator="hr_hip_joint" />
-    <actuatorfrc name="hr_hip_joint_f" actuator="hr_hip_joint" noise="0.001" />
-    <actuatorpos name="hr_thigh_joint_p" actuator="hr_thigh_joint" />
-    <actuatorvel name="hr_thigh_joint_v" actuator="hr_thigh_joint" />
-    <actuatorfrc name="hr_thigh_joint_f" actuator="hr_thigh_joint" noise="0.001" />
-    <actuatorpos name="hr_calf_joint_p" actuator="hr_calf_joint" />
-    <actuatorvel name="hr_calf_joint_v" actuator="hr_calf_joint" />
-    <actuatorfrc name="hr_calf_joint_f" actuator="hr_calf_joint" noise="0.001" />
-    <actuatorpos name="hr_wheel_joint_p" actuator="hr_wheel_joint" />
-    <actuatorvel name="hr_wheel_joint_v" actuator="hr_wheel_joint" />
-    <actuatorfrc name="hr_wheel_joint_f" actuator="hr_wheel_joint" noise="0.001" />
+    <actuatorpos name="fl_hip_p" actuator="fl_hip_joint" />
+    <actuatorpos name="fl_thigh_p" actuator="fl_thigh_joint" />
+    <actuatorpos name="fl_calf_p" actuator="fl_calf_joint" />
+    <actuatorpos name="fl_wheel_p" actuator="fl_wheel_joint" />
+    <actuatorpos name="fr_hip_p" actuator="fr_hip_joint" />
+    <actuatorpos name="fr_thigh_p" actuator="fr_thigh_joint" />
+    <actuatorpos name="fr_calf_p" actuator="fr_calf_joint" />
+    <actuatorpos name="fr_wheel_p" actuator="fr_wheel_joint" />
+    <actuatorpos name="hl_hip_p" actuator="hl_hip_joint" />
+    <actuatorpos name="hl_thigh_p" actuator="hl_thigh_joint" />
+    <actuatorpos name="hl_calf_p" actuator="hl_calf_joint" />
+    <actuatorpos name="hl_wheel_p" actuator="hl_wheel_joint" />
+    <actuatorpos name="hr_hip_p" actuator="hr_hip_joint" />
+    <actuatorpos name="hr_thigh_p" actuator="hr_thigh_joint" />
+    <actuatorpos name="hr_calf_p" actuator="hr_calf_joint" />
+    <actuatorpos name="hr_wheel_p" actuator="hr_wheel_joint" />
+    <actuatorvel name="fl_hip_v" actuator="fl_hip_joint" />
+    <actuatorvel name="fl_thigh_v" actuator="fl_thigh_joint" />
+    <actuatorvel name="fl_calf_v" actuator="fl_calf_joint" />
+    <actuatorvel name="fl_wheel_v" actuator="fl_wheel_joint" />
+    <actuatorvel name="fr_hip_v" actuator="fr_hip_joint" />
+    <actuatorvel name="fr_thigh_v" actuator="fr_thigh_joint" />
+    <actuatorvel name="fr_calf_v" actuator="fr_calf_joint" />
+    <actuatorvel name="fr_wheel_v" actuator="fr_wheel_joint" />
+    <actuatorvel name="hl_hip_v" actuator="hl_hip_joint" />
+    <actuatorvel name="hl_thigh_v" actuator="hl_thigh_joint" />
+    <actuatorvel name="hl_calf_v" actuator="hl_calf_joint" />
+    <actuatorvel name="hl_wheel_v" actuator="hl_wheel_joint" />
+    <actuatorvel name="hr_hip_v" actuator="hr_hip_joint" />
+    <actuatorvel name="hr_thigh_v" actuator="hr_thigh_joint" />
+    <actuatorvel name="hr_calf_v" actuator="hr_calf_joint" />
+    <actuatorvel name="hr_wheel_v" actuator="hr_wheel_joint" />
+    <actuatorfrc name="fl_hip_f" actuator="fl_hip_joint" noise="0.001" />
+    <actuatorfrc name="fl_thigh_f" actuator="fl_thigh_joint" noise="0.001" />
+    <actuatorfrc name="fl_calf_f" actuator="fl_calf_joint" noise="0.001" />
+    <actuatorfrc name="fl_wheel_f" actuator="fl_wheel_joint" noise="0.001" />
+    <actuatorfrc name="fr_hip_f" actuator="fr_hip_joint" noise="0.001" />
+    <actuatorfrc name="fr_thigh_f" actuator="fr_thigh_joint" noise="0.001" />
+    <actuatorfrc name="fr_calf_f" actuator="fr_calf_joint" noise="0.001" />
+    <actuatorfrc name="fr_wheel_f" actuator="fr_wheel_joint" noise="0.001" />
+    <actuatorfrc name="hl_hip_f" actuator="hl_hip_joint" noise="0.001" />
+    <actuatorfrc name="hl_thigh_f" actuator="hl_thigh_joint" noise="0.001" />
+    <actuatorfrc name="hl_calf_f" actuator="hl_calf_joint" noise="0.001" />
+    <actuatorfrc name="hl_wheel_f" actuator="hl_wheel_joint" noise="0.001" />
+    <actuatorfrc name="hr_hip_f" actuator="hr_hip_joint" noise="0.001" />
+    <actuatorfrc name="hr_thigh_f" actuator="hr_thigh_joint" noise="0.001" />
+    <actuatorfrc name="hr_calf_f" actuator="hr_calf_joint" noise="0.001" />
+    <actuatorfrc name="hr_wheel_f" actuator="hr_wheel_joint" noise="0.001" />
     <framequat name="orientation" objtype="site" noise="0.001" objname="imu" />
     <gyro name="angular-velocity" site="imu" noise="0.005" cutoff="34.9" />
   </sensor>
+  <!-- 出生半蹲 keyframe[0]：与 base.yaml 的 passive_pos 一致（低重心 crouch，
+       thigh=0, calf=±1.0），root_z=0.348 让四轮刚好着地。纯 PD 自稳不塌。
+       rl_sim_mujoco.cpp 检测到 nkey>0 会复位到此；qpos = root(7) + 16 关节(actuator 顺序) -->
+  <keyframe><key name="crouch" qpos="0 0 0.348 1 0 0 0  0 0 1.0 0  0 0 1.0 0  0 0 1.0 0  0 0 -1.0 0"/></keyframe>
 </mujoco>
